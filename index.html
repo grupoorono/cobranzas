@@ -1308,8 +1308,9 @@ select.deb-ctrl{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://ww
       <div id="ct-n2" class="no-print" style="display:none;font-size:11px;color:var(--gray-500);margin:6px 2px 0;line-height:1.5"></div>
 
       <div class="sec-title" id="ct-s3">3 · Tildada pero pendiente en Intiza</div>
-      <div class="ct-help">Tiene tilde de Cobrado pero en la foto de Intiza <b>sigue pendiente</b>. Puede ser un tilde puesto por error, o un cobro posterior a la fecha de corte de la foto (en ese caso es normal hasta la próxima carga).</div>
+      <div class="ct-help">Tiene tilde de Cobrado pero en la foto de Intiza <b>sigue pendiente</b>. Puede ser un tilde puesto por error. Las que tienen <b>fecha de cobro posterior al corte</b> de la foto no se listan: es deuda que se está cobrando en el mes y la foto no cambia hasta la próxima carga. Quedan las tildadas sin fecha de cobro o con fecha anterior al corte.</div>
       <div class="tc"><div class="tc-head"><h3>Tildada, pendiente en Intiza</h3><span id="ct-c3"></span></div><div class="scroll"><table class="ct-t" id="ct-t3"></table></div></div>
+      <div id="ct-n3" class="no-print" style="display:none;font-size:11px;color:var(--gray-500);margin:6px 2px 0;line-height:1.5"></div>
     </div>
   </main>
 </div><!-- end page-control -->
@@ -5526,6 +5527,14 @@ function agResp(r){ const u = String(r||'').trim().toUpperCase(); return AG_RESP
 // Responsable de cada financiador según Intiza (el más frecuente en la foto). Manda sobre el de la Proyección.
 // Nombre de financiador para comparar Intiza con la Proyección: sin acentos, mayúsculas, espacios simples
 function agFinKey(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim().replace(/NICOLASLAS/g,'NICOLAS'); }
+// Foto que se muestra por defecto: la del mes en curso del panel (el que está "en vivo").
+// Si ya se cargó la foto del mes siguiente pero el mes todavía no se cerró, se sigue mostrando la del mes en curso.
+// Si no hay foto del mes en curso, la más reciente. `snaps` viene ordenado de más nuevo a más viejo.
+async function agSnapDefault(snaps){
+  for(let k=0; k<40 && !window._mesAnteriorNombre; k++) await new Promise(r=>setTimeout(r,200));
+  const mesLive = AG_PREFIJO + liveMesNombre() + ' ' + ANIO_PANEL;
+  return snaps.find(x=>String(x.mes).trim() === mesLive) || snaps[0];
+}
 function agMapaRespIntiza(facturas){
   const c = {};
   (facturas||[]).forEach(f=>{ const r = agResp(f.r); if(!f.c || !r) return; const m = c[f.c] = c[f.c] || {}; m[r] = (m[r]||0)+1; });
@@ -5772,7 +5781,9 @@ window.AG = (function(){
       const key = m => { const t=String(m.mes).replace(AG_PREFIJO,'').split(' '); return (+t[1]||0)*100 + ORDEN_MESES.indexOf(t[0]); };
       S.snaps.sort((a,b)=>key(b)-key(a));
       $('ag-snap').innerHTML = S.snaps.map(s=>`<option value="${s.id}">${esc(String(s.mes).replace(AG_PREFIJO,''))}</option>`).join('');
-      await pickSnap(S.snaps[0].id);
+      const def = await agSnapDefault(S.snaps);
+      $('ag-snap').value = def.id;
+      await pickSnap(def.id);
     }catch(e){
       console.error(e);
       $('ag-status').innerHTML = '⚠️ No se pudo cargar el aging. <button class="ag-btn" onclick="AG.load()">Reintentar</button>';
@@ -6217,7 +6228,8 @@ window.CT = (function(){
       if(!Array.isArray(snaps) || !snaps.length){ $('ct-status').innerHTML='📭 Falta cargar la deuda de Intiza (Admin → Cambio de Mes → Paso 4).'; return; }
       const key = m => { const t=String(m.mes).replace(AG_PREFIJO,'').split(' '); return (+t[1]||0)*100 + ORDEN_MESES.indexOf(t[0]); };
       snaps.sort((a,b)=>key(b)-key(a));
-      const rr = await supaFetch('archivos_mes?select=datos_raw&id=eq.'+snaps[0].id);
+      const def = await agSnapDefault(snaps);   // foto del mes en curso, no la del mes siguiente
+      const rr = await supaFetch('archivos_mes?select=datos_raw&id=eq.'+def.id);
       const raw = (await rr.json())[0].datos_raw;
       S.snap = typeof raw === 'string' ? JSON.parse(raw) : raw;
       // Pendiente Intiza por comprobante
@@ -6225,6 +6237,7 @@ window.CT = (function(){
       S.snap.facturas.forEach(f=>{ const k=agNormComp(f.f); S.pend[k]=(S.pend[k]||0)+f.p; });
       // Proyección agrupada por comprobante
       const by = {};
+      S.hayFechaCobro = false;
       live.forEach(x=>{
         const k = agNormComp(x['Comprobante']);
         if(!/^[A-Z]+-\d+-\d+$/.test(k)) return;
@@ -6236,6 +6249,11 @@ window.CT = (function(){
         o.deb += agNum(x['Debitado']);
         const t = x['CobradoBool']===true || x['CobradoBool']==='true' || x['CobradoBool']==1;
         o.tilde = o.tilde && t;
+        // Fecha de cobro de la Proyección (si el feed la trae): se guarda la más reciente del comprobante
+        const fcRaw = x['FechaCobro'] ?? x['FechaCob'] ?? x['Fecha de cobro'];
+        if(fcRaw !== undefined) S.hayFechaCobro = true;
+        const fc = agIso(fcRaw) || agIso(fmtFechaAR(fcRaw));
+        if(fc && (!o.fcob || fc > o.fcob)) o.fcob = fc;
       });
       const ri = agMapaRespIntiza(S.snap.facturas);
       // Financiadores que existen en Intiza, y numeración de sus facturas por serie (letra + punto de venta)
@@ -6270,7 +6288,12 @@ window.CT = (function(){
     const l2 = c2.filter(r=>S.finIntiza.has(agFinKey(r.fin)) && !esND(r));
     S.fuera2 = { fin:[...new Set(c2.filter(r=>!S.finIntiza.has(agFinKey(r.fin))).map(r=>r.fin))].sort(),
                  nd: c2.filter(r=>S.finIntiza.has(agFinKey(r.fin)) && esND(r)) };
-    const l3 = base.filter(r=>r.tilde && (r.k in S.pend) && S.pend[r.k] > 1);
+    // Control 3: si la fecha de cobro es posterior al corte de la foto, es deuda que se está cobrando en el mes
+    // (Intiza no se actualiza hasta la próxima foto): no es un error y no se lista.
+    const c3 = base.filter(r=>r.tilde && (r.k in S.pend) && S.pend[r.k] > 1);
+    const enMes = r => !!r.fcob && r.fcob > S.snap.corte;
+    const l3 = c3.filter(r=>!enMes(r));
+    S.fuera3 = c3.filter(enMes);
     const ord = (a,b)=> a.inst.localeCompare(b.inst) || a.fin.localeCompare(b.fin) || a.comp.localeCompare(b.comp);
     return [l1.sort(ord), l2.sort(ord), l3.sort(ord)];
   }
@@ -6311,7 +6334,7 @@ window.CT = (function(){
       inst:{h:'Institución',v:r=>r.inst}, fin:{h:'Financiador',v:r=>r.fin}, comp:{h:'Comprobante',v:r=>r.comp},
       fecha:{h:'Fecha fact.',v:r=>fmtFechaAR(r.fecha)}, ad:{h:'Importe',n:1,sum:1,v:r=>r.ad},
       cob:{h:'Cobrado',n:1,sum:1,v:r=>r.cob}, deb:{h:'Débito',n:1,sum:1,v:r=>r.deb},
-      cd:{h:'Cobrado + Déb.',n:1,sum:1,v:r=>r.cob+r.deb}, resp:{h:'Responsable',v:r=>r.resp},
+      cd:{h:'Cobrado + Déb.',n:1,sum:1,v:r=>r.cob+r.deb}, fcob:{h:'Fecha cobro',v:r=>r.fcob?agFechaAR(r.fcob):'sin fecha'}, resp:{h:'Responsable',v:r=>r.resp},
       pi:{h:'Pendiente Intiza',n:1,sum:1,v:r=>S.pend[r.k],cls:()=> 'warn'}
     };
     tabla('ct-t1', l1, [C.inst,C.fin,C.comp,C.fecha,C.ad,C.cob,C.deb,C.resp], 'ct-c1');
@@ -6324,7 +6347,17 @@ window.CT = (function(){
       if(el){ el.style.display = partes.length ? 'block' : 'none';
         el.innerHTML = partes.length ? 'No se controlan en este punto (sí en el control 1): ' + partes.join(' · ') : ''; }
     }
-    tabla('ct-t3', l3, [C.inst,C.fin,C.comp,C.fecha,C.ad,C.cd,C.pi,C.resp], 'ct-c3');
+    tabla('ct-t3', l3, S.hayFechaCobro ? [C.inst,C.fin,C.comp,C.fecha,C.ad,C.cd,C.fcob,C.pi,C.resp] : [C.inst,C.fin,C.comp,C.fecha,C.ad,C.cd,C.pi,C.resp], 'ct-c3');
+    {
+      const el = $('ct-n3'), F = S.fuera3 || [];
+      if(el){
+        el.style.display = 'block';
+        el.innerHTML = !S.hayFechaCobro
+          ? '⚠️ La Proyección en vivo todavía no envía la fecha de cobro: se listan todas las tildadas que siguen pendientes en la foto.'
+          : (F.length ? `No se listan <b>${F.length} comprobantes</b> tildados con fecha de cobro posterior al corte (${agFechaAR(S.snap.corte)}): es deuda que se está cobrando en el mes ($${f0(F.reduce((s,r)=>s+S.pend[r.k],0))} pendiente en la foto de Intiza).`
+                      : 'No hay comprobantes tildados con fecha de cobro posterior al corte.');
+      }
+    }
     $('ct-status').style.display='none'; $('ct-body').style.display='block';
   }
 
