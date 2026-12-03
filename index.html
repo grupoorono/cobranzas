@@ -5527,13 +5527,27 @@ function agResp(r){ const u = String(r||'').trim().toUpperCase(); return AG_RESP
 // Responsable de cada financiador según Intiza (el más frecuente en la foto). Manda sobre el de la Proyección.
 // Nombre de financiador para comparar Intiza con la Proyección: sin acentos, mayúsculas, espacios simples
 function agFinKey(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim().replace(/NICOLASLAS/g,'NICOLAS'); }
-// Foto que se muestra por defecto: la del mes en curso del panel (el que está "en vivo").
-// Si ya se cargó la foto del mes siguiente pero el mes todavía no se cerró, se sigue mostrando la del mes en curso.
-// Si no hay foto del mes en curso, la más reciente. `snaps` viene ordenado de más nuevo a más viejo.
+// Foto que se muestra por defecto: la del mes en curso del panel (el que está "en vivo"),
+// pero SOLO si el presupuesto de ese mes ya está disponible (feed en vivo con filas y sin
+// el cartel "Preparando proyección"). Mientras el presupuesto del mes nuevo no esté listo,
+// se sigue mostrando la foto del mes anterior (cerrado), aunque ya esté cargada la nueva.
+// Si ya se cargó la foto del mes siguiente pero el mes todavía no se cerró, se muestra la del mes en curso.
+// `snaps` viene ordenado de más nuevo a más viejo.
 async function agSnapDefault(snaps){
   for(let k=0; k<40 && !window._mesAnteriorNombre; k++) await new Promise(r=>setTimeout(r,200));
-  const mesLive = AG_PREFIJO + liveMesNombre() + ' ' + ANIO_PANEL;
-  return snaps.find(x=>String(x.mes).trim() === mesLive) || snaps[0];
+  const nom = m => AG_PREFIJO + m + ' ' + ANIO_PANEL;
+  const busca = m => snaps.find(x=>String(x.mes).trim() === nom(m));
+  const fLive = busca(liveMesNombre());
+  window._agPptoPendiente = '';
+  if(fLive){
+    const pptoOk = !!(await agLiveRows());
+    if(pptoOk) return fLive;
+    // Presupuesto del mes en curso todavía no disponible → foto del mes anterior
+    const fAnt = (window._mesAnteriorNombre && busca(window._mesAnteriorNombre)) || snaps.find(x=>x !== fLive);
+    if(fAnt){ window._agPptoPendiente = liveMesNombre(); return fAnt; }
+    return fLive;
+  }
+  return snaps[0];
 }
 function agMapaRespIntiza(facturas){
   const c = {};
@@ -5963,6 +5977,11 @@ window.AG = (function(){
     else if(S.pptoFuente==='cierre'){ chip.className='ag-chip fixed'; chip.textContent='Presupuesto al cierre del mes'; }
     else if(S.pptoFuente==='carga'){ chip.className='ag-chip fixed'; chip.textContent='Presupuesto al día de la carga'; }
     else { chip.className='ag-chip'; chip.textContent='Sin marca de presupuesto'; }
+    // Aviso: el mes en curso ya tiene foto, pero se muestra el anterior hasta que esté su presupuesto
+    if(window._agPptoPendiente && d.mes !== window._agPptoPendiente+' '+ANIO_PANEL){
+      chip.textContent += ' · Ppto. de ' + window._agPptoPendiente + ' en preparación';
+      chip.title = 'La foto de ' + window._agPptoPendiente + ' ya está cargada, pero se abre sola recién cuando esté el presupuesto del mes. Podés verla igual desde el selector "Foto".';
+    } else chip.title = '';
 
     // KPIs (no dependen del filtro "Ver")
     const A = acum(deuda);
