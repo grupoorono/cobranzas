@@ -386,6 +386,15 @@ select.deb-ctrl{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .ms-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ms-chip b{cursor:pointer;opacity:.65;font-weight:700;font-size:13px;line-height:1}
 .ms-chip b:hover{opacity:1}
+/* Débitos: multiselección de instituciones y meses */
+.deb-field-ms{min-width:205px}
+.ms-cont.ms-nosearch .ms-search-wrap,.ms-cont.ms-nosearch .ms-hint{display:none}
+.ms-cont.ms-nosearch .ms-list{max-height:340px}
+.deb-chips-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.deb-chips-row .ms-chips-bar{display:contents}
+.deb-chips-row:not(:has(.ms-chip)){display:none}
+#deb-inst-chips .ms-chip{background:#d1fae5;color:#065f46}
+#deb-mes-chips .ms-chip{background:#fef3c7;color:#92400e}
 
 /* ── Exportar: botones Excel / PDF ── */
 .xls-btn{display:inline-flex;align-items:center;gap:4px;background:#107c41;color:#fff;border:none;border-radius:4px;padding:4px 9px;font-size:10px;font-weight:600;cursor:pointer;letter-spacing:.3px;white-space:nowrap;transition:opacity .15s}
@@ -748,31 +757,13 @@ select.deb-ctrl{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://ww
   <!-- FILTROS GLOBALES DE LA PÁGINA -->
   <div class="deb-filter-bar">
     <div class="deb-fb-title">🔎 Filtrar</div>
-    <div class="deb-field">
+    <div class="deb-field deb-field-ms">
       <span class="deb-field-ico">🏥</span>
-      <select id="deb-inst-ranking" class="deb-ctrl" onchange="applyDebFilters()">
-        <option value="">Todas las instituciones</option>
-        <option value="PARQUE">PARQUE</option>
-        <option value="NIÑOS">NIÑOS</option>
-        <option value="ICR">ICR</option>
-        <option value="CTC">CTC</option>
-        <option value="CIBIC">CIBIC</option>
-        <option value="GO FUNES">GO FUNES</option>
-        <option value="SAN NICOLAS">SAN NICOLAS</option>
-        <option value="GO">GO</option>
-        <option value="INECO">INECO</option>
-      </select>
+      <div id="deb-inst-ms" class="ms-cont"></div>
     </div>
-    <div class="deb-field">
+    <div class="deb-field deb-field-ms">
       <span class="deb-field-ico">📅</span>
-      <select id="deb-mes-ranking" class="deb-ctrl" onchange="applyDebFilters()">
-        <option value="">Todos los meses</option>
-        <option value="Enero">Enero</option>
-        <option value="Febrero">Febrero</option>
-        <option value="Marzo">Marzo</option>
-        <option value="Abril">Abril</option>
-        <option value="Mayo">Mayo (Anterior)</option>
-      </select>
+      <div id="deb-mes-ms" class="ms-cont"></div>
     </div>
     <div class="deb-field deb-field-grow">
       <span class="deb-field-ico">🔍</span>
@@ -780,7 +771,7 @@ select.deb-ctrl{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://ww
     </div>
     <button class="deb-reset" type="button" onclick="resetDebFilters()">Limpiar todo</button>
   </div>
-  <div id="deb-fin-chips" class="ms-chips-bar"></div>
+  <div class="deb-chips-row"><div id="deb-inst-chips" class="ms-chips-bar"></div><div id="deb-mes-chips" class="ms-chips-bar"></div><div id="deb-fin-chips" class="ms-chips-bar"></div></div>
 
   <!-- CAMPO DE CONTROL: Total Facturado (= adeudado) -->
   <div id="deb-control-total" style="margin:10px 0 4px"></div>
@@ -1545,13 +1536,7 @@ function getInsts(){
   } catch(e){}
 })();
 
-// Filtro de Débitos: dejar solo las instituciones que el usuario tiene habilitadas
-(function(){
-  const sel = document.getElementById('deb-inst-ranking');
-  if(!sel) return;
-  const allowed = getAllowedInsts();
-  Array.from(sel.options).forEach(o=>{ if(o.value && !allowed.includes(o.value)) o.remove(); });
-})();
+// (Filtro de Débitos: las instituciones habilitadas se resuelven en debInstOpts())
 
 const INST=[
   {name:'PARQUE',presup:8209612867,cobrado:8097424208,deb_cob:8548562361,debitado:451138153},
@@ -1948,17 +1933,18 @@ const MultiSel = (function(){
   function buildShell(id){
     const inst = I[id]; const cont = document.getElementById(id); if(!cont) return;
     cont.classList.add('ms-cont');
+    cont.classList.toggle('ms-nosearch', !!inst.noSearch);
     cont.innerHTML =
       `<button type="button" class="ms-btn" data-act="toggle"><span class="ms-btn-label">${esc(inst.allLabel)}</span><span class="ms-caret">▾</span></button>`+
       `<div class="ms-panel">`+
         `<div class="ms-search-wrap">`+
-          `<input class="ms-search" type="text" data-act="search" placeholder="Buscar financiador…" autocomplete="off" spellcheck="false">`+
+          `<input class="ms-search" type="text" data-act="search" placeholder="${esc(inst.placeholder)}" autocomplete="off" spellcheck="false">`+
           `<button type="button" class="ms-search-x" data-act="clearq" title="Borrar búsqueda">✕</button>`+
         `</div>`+
         `<div class="ms-actions">`+
           `<span class="ms-count"></span>`+
           `<span class="ms-act-btns">`+
-            `<button type="button" class="ms-clear" data-act="all" title="Seleccionar los financiadores visibles">Todos</button>`+
+            `<button type="button" class="ms-clear" data-act="all" title="Seleccionar todos los visibles">Todos</button>`+
             `<button type="button" class="ms-clear" data-act="clear" title="Quitar toda la selección">Limpiar</button>`+
           `</span>`+
         `</div>`+
@@ -1969,14 +1955,16 @@ const MultiSel = (function(){
   function renderLabel(id){
     const inst = I[id]; const b = el(id,'.ms-btn-label'); if(!b) return;
     const n = inst.sel.size;
-    b.textContent = n===0 ? inst.allLabel : (n===1 ? [...inst.sel][0] : n+' financiadores');
+    b.textContent = n===0 ? inst.allLabel
+                  : inst.summary ? inst.summary([...inst.sel])
+                  : (n===1 ? inst.labelOf([...inst.sel][0]) : n+' '+inst.noun);
     b.classList.toggle('on', n>0);
   }
   function renderList(id){
     const inst = I[id]; const box = el(id,'.ms-list'); if(!box) return;
     const list = visibleOpts(id); inst._list = list;
     box.innerHTML = list.length
-      ? list.map((o,i)=>`<label class="ms-opt"><input type="checkbox" data-i="${i}" ${inst.sel.has(o)?'checked':''}><span title="${esc(o)}">${esc(o)}</span></label>`).join('')
+      ? list.map((o,i)=>`<label class="ms-opt"><input type="checkbox" data-i="${i}" ${inst.sel.has(o)?'checked':''}><span title="${esc(inst.labelOf(o))}">${esc(inst.labelOf(o))}</span></label>`).join('')
       : `<div class="ms-empty">Sin resultados</div>`;
     const cnt = el(id,'.ms-count'); const n = inst.sel.size;
     if(cnt) cnt.textContent = `${n} seleccionado${n===1?'':'s'}${inst.q?' · '+list.length+' visibles':''}`;
@@ -1986,7 +1974,9 @@ const MultiSel = (function(){
     const inst = I[id]; if(!inst || !inst.chipsId) return;
     const box = document.getElementById(inst.chipsId); if(!box) return;
     box.className = 'ms-chips-bar';
-    box.innerHTML = [...inst.sel].map(o=>`<span class="ms-chip" title="${esc(o)}"><span>${esc(o)}</span><b data-rm="${esc(o)}">×</b></span>`).join('');
+    // chipsIf: permite omitir las etiquetas cuando el botón ya dice todo (ej: "Enero a Octubre")
+    if(inst.chipsIf && !inst.chipsIf([...inst.sel])){ box.innerHTML = ''; return; }
+    box.innerHTML = [...inst.sel].map(o=>`<span class="ms-chip" title="${esc(inst.labelOf(o))}"><span>${esc(inst.labelOf(o))}</span><b data-rm="${esc(o)}">×</b></span>`).join('');
   }
   // sync = repinta todo MENOS el shell (no toca el <input>, conserva foco/selección)
   function sync(id){ renderLabel(id); renderList(id); renderChips(id); }
@@ -2073,6 +2063,13 @@ const MultiSel = (function(){
                  I[id].allLabel = cfg.allLabel || I[id].allLabel; I[id].chipsId = cfg.chipsId || I[id].chipsId; }
       else I[id] = {sel:new Set(), open:false, q:'', getOptions:cfg.getOptions, onChange:cfg.onChange||(()=>{}),
                     allLabel:cfg.allLabel||'Todos', chipsId:cfg.chipsId||null, _list:[]};
+      // Opcionales (por defecto se comporta como el multiselect de financiadores)
+      I[id].noun = cfg.noun || I[id].noun || 'financiadores';
+      I[id].placeholder = cfg.placeholder || I[id].placeholder || 'Buscar financiador…';
+      I[id].labelOf = cfg.labelOf || I[id].labelOf || (o=>String(o));
+      I[id].summary = cfg.summary || I[id].summary || null;
+      I[id].chipsIf = cfg.chipsIf || I[id].chipsIf || null;
+      I[id].noSearch = cfg.noSearch != null ? !!cfg.noSearch : !!I[id].noSearch;
       buildShell(id); sync(id);
     },
     getSelected(id){ return I[id] ? [...I[id].sel] : []; },
@@ -2578,26 +2575,67 @@ function injectLiveMesEnDebitos(){
   return true;
 }
 
-// Rellena el desplegable de meses de Débitos con los meses realmente disponibles
-// (cerrados + mes en curso), preservando la selección actual del usuario.
-function populateDebMeses(){
-  const sel = document.getElementById('deb-mes-ranking');
-  if(!sel) return;
-  const meses = (DEBITOS_DATA.meses && DEBITOS_DATA.meses.length ? DEBITOS_DATA.meses : Object.keys(RAW_DATA||{}))
-                  .slice().sort((a,b)=>ORDEN_MESES.indexOf(a)-ORDEN_MESES.indexOf(b));
-  if(!meses.length) return;
-  const prev = sel.value;
-  sel.innerHTML = '<option value="">Todos los meses</option>';
-  const live = liveMesNombre();
-  meses.forEach(m=>{
-    let label = m;
-    if(m === window._mesAnteriorNombre) label = m + ' (Anterior)';
-    else if(m === live) label = m + ' (En curso)';
-    const o = document.createElement('option');
-    o.value = m; o.textContent = label;
-    sel.appendChild(o);
+// ── Filtros de Débitos: selección múltiple de instituciones y de meses ──
+// Selección vacía = sin filtro (todas las instituciones de la vista / todos los meses).
+const DEB_INST_MS = 'deb-inst-ms', DEB_MES_MS = 'deb-mes-ms';
+function debInstOpts(){ const a = getAllowedInsts(); return ALL_INSTS.filter(i=>a.includes(i)); }
+function debMesOpts(){
+  return (DEBITOS_DATA.meses && DEBITOS_DATA.meses.length ? DEBITOS_DATA.meses : Object.keys(RAW_DATA||{}))
+           .slice().sort((a,b)=>ORDEN_MESES.indexOf(a)-ORDEN_MESES.indexOf(b));
+}
+// Instituciones tildadas (solo las habilitadas para el usuario), en el orden del panel
+function debSelInsts(){ const sel = new Set(MultiSel.getSelected(DEB_INST_MS)); return debInstOpts().filter(i=>sel.has(i)); }
+// Meses tildados, en orden cronológico
+function debSelMeses(){ const sel = new Set(MultiSel.getSelected(DEB_MES_MS)); return debMesOpts().filter(m=>sel.has(m)); }
+// Instituciones a calcular: las tildadas o, sin selección, la vista "Todas" de siempre
+function debInstsScope(){ const s = debSelInsts(); return s.length ? s : getInsts(); }
+function debInstLabel(arr){
+  const s = arr || debSelInsts();
+  return s.length===0 ? '' : s.length<=3 ? s.join(' + ') : s.length+' instituciones';
+}
+function debMesLabel(arr){
+  const s = (arr || debSelMeses()).slice().sort((a,b)=>ORDEN_MESES.indexOf(a)-ORDEN_MESES.indexOf(b));
+  if(s.length===0) return '';
+  if(s.length===1) return s[0];
+  const idx = s.map(m=>ORDEN_MESES.indexOf(m));
+  const corrido = idx.every((v,i)=> i===0 || v===idx[i-1]+1);
+  if(corrido) return s.length===2 ? s[0]+' y '+s[1] : s[0]+' a '+s[s.length-1];
+  return s.length<=3 ? s.join(', ') : s.length+' meses';
+}
+function debMesOptLabel(m){
+  if(m === window._mesAnteriorNombre) return m + ' (Anterior)';
+  if(m === liveMesNombre()) return m + ' (En curso)';
+  return m;
+}
+function initDebMultiFiltros(){
+  if(window._debMultiInit) return;
+  if(!document.getElementById(DEB_INST_MS) || !document.getElementById(DEB_MES_MS)) return;
+  window._debMultiInit = true;
+  const onChange = () => { if(typeof window.applyDebFilters === 'function') window.applyDebFilters(); };
+  MultiSel.create(DEB_INST_MS, {
+    getOptions: debInstOpts, onChange, allLabel: 'Todas las instituciones',
+    noun: 'instituciones', noSearch: true, chipsId: 'deb-inst-chips',
+    summary: arr => debInstLabel(debInstOpts().filter(i=>arr.includes(i))),
+    chipsIf: arr => arr.length > 3
   });
-  if(prev && meses.includes(prev)) sel.value = prev;
+  MultiSel.create(DEB_MES_MS, {
+    getOptions: debMesOpts, onChange, allLabel: 'Todos los meses',
+    noun: 'meses', noSearch: true, chipsId: 'deb-mes-chips',
+    labelOf: debMesOptLabel, summary: arr => debMesLabel(arr),
+    chipsIf: arr => /^\d+ meses$/.test(debMesLabel(arr))
+  });
+}
+// Actualiza la lista de meses del filtro de Débitos con los realmente disponibles
+// (cerrados + mes en curso), preservando lo que el usuario tenga tildado.
+function populateDebMeses(){
+  initDebMultiFiltros();
+  if(!window._debMultiInit) return;
+  const meses = debMesOpts();
+  if(!meses.length) return;
+  const sel = MultiSel.getSelected(DEB_MES_MS);
+  const ok = sel.filter(m=>meses.includes(m));
+  if(ok.length !== sel.length) MultiSel.setSelected(DEB_MES_MS, ok);
+  else MultiSel.refresh(DEB_MES_MS);
 }
 
 // Escribe los nombres de mes en todos los títulos/etiquetas de las hojas.
@@ -3119,7 +3157,7 @@ function buildDebitos(){
   // [SUPABASE] Recalcular métricas desde el RAW_DATA cargado de Supabase
   try { if(typeof computeDebitosData === 'function') computeDebitosData(); } catch(e){ console.warn('computeDebitosData', e); }
   // Meses disponibles (cerrados + mes en curso)
-  try { populateDebMeses(); } catch(e){ console.warn('populateDebMeses', e); }
+  try { initDebMultiFiltros(); populateDebMeses(); } catch(e){ console.warn('populateDebMeses', e); }
   // Multiselección de financiadores (reemplaza el input + datalist)
   const D = DEBITOS_DATA;
   MultiSel.create('deb-fin-ms', {
@@ -3166,7 +3204,8 @@ function buildDebitosCharts(){
   // ---- Series mensual según filtros globales (institución + financiador) ----
   let debTotalChart=null, debPctChart=null;
   function debSeries(){
-    const inst = document.getElementById('deb-inst-ranking')?.value || '';
+    const insts = debSelInsts();          // [] = todas (vista consolidada)
+    const hasInst = insts.length > 0;
     const fins = getDebFins();            // [] = todos los financiadores
     const hasFin = fins.length > 0;
     const finSet = new Set(fins);
@@ -3174,21 +3213,28 @@ function buildDebitosCharts(){
       let deb=0, neto=0;
       // Instituciones que se incorporaron después (ej: SAN NICOLAS): los meses previos
       // no tienen datos y NO deben computar como 0 (distorsiona promedios y gráficos).
-      const sinDatos = !!inst && !(RAW_DATA && RAW_DATA[m] && RAW_DATA[m][inst]);
+      const sinDatos = hasInst && !insts.some(i=>RAW_DATA && RAW_DATA[m] && RAW_DATA[m][i]);
       if(sinDatos) return {m, deb:0, neto:0, pct:0, sinDatos:true};
-      if(!inst && !hasFin){ const t=D.monthly_total[m]||{deb:0,neto:0}; deb=t.deb; neto=t.neto; }
-      else if(inst && !hasFin){ const t=(D.monthly_inst[m]&&D.monthly_inst[m][inst])||{deb:0,neto:0}; deb=t.deb; neto=t.neto; }
-      else if(!inst && hasFin){ // suma de los financiadores elegidos
+      if(!hasInst && !hasFin){ const t=D.monthly_total[m]||{deb:0,neto:0}; deb=t.deb; neto=t.neto; }
+      else if(!hasInst && hasFin){ // suma de los financiadores elegidos
         fins.forEach(f=>{ const t=(D.all_fins_evo[f]&&D.all_fins_evo[f][m]); if(t){ deb+=t.deb; neto+=t.neto; } });
       }
-      else { // institución + financiadores: débito desde RAW; denominador = facturado, fallback cobrado+débito (N/P)
-        const d = RAW_DATA[m] && RAW_DATA[m][inst];
-        let cobDeb = 0;
-        if(d){ d.debitos.forEach(r=>{ if(finSet.has(r.financiador)){ deb+=Math.abs(r.debitado||0); cobDeb+=Math.abs(r.debitado||0)+(r.cobrado||0); } }); }
-        let fact = 0;
-        if(typeof FACTURADO_DATA!=='undefined' && FACTURADO_DATA && FACTURADO_DATA[m]){
-          fins.forEach(f=>{ if(FACTURADO_DATA[m][f]) fact += (FACTURADO_DATA[m][f][inst]||0); });
-        }
+      else { // una o varias instituciones (± financiadores): débito desde RAW;
+             // denominador = facturado, fallback cobrado+débito (caso N/P)
+        let cobDeb = 0, fact = 0;
+        const factMes = (typeof FACTURADO_DATA!=='undefined' && FACTURADO_DATA && FACTURADO_DATA[m]) || null;
+        insts.forEach(inst=>{
+          const d = RAW_DATA[m] && RAW_DATA[m][inst];
+          if(d && d.debitos){ d.debitos.forEach(r=>{
+            const f = (r.financiador||'').trim();
+            if(!f || (hasFin && !finSet.has(f))) return;
+            const db = Math.abs(r.debitado||0);
+            deb += db; cobDeb += db + (r.cobrado||0);
+          }); }
+          if(factMes){
+            (hasFin ? fins : Object.keys(factMes)).forEach(f=>{ if(factMes[f]) fact += (factMes[f][inst]||0); });
+          }
+        });
         neto = fact > 0 ? fact : cobDeb;
       }
       return {m, deb, neto, pct: neto>0?parseFloat((deb/neto*100).toFixed(2)):0};
@@ -3196,10 +3242,15 @@ function buildDebitosCharts(){
   }
 
   function updateDebSummary(){
-    const series = debSeries();
-    const inst = document.getElementById('deb-inst-ranking')?.value || '';
+    const seriesAll = debSeries();
+    const inst = debInstLabel();           // texto de las instituciones tildadas ('' = todas)
     const fins = getDebFins();
-    const mes  = document.getElementById('deb-mes-ranking')?.value || '';
+    const mesesSel = debSelMeses();        // [] = todos los meses
+    const mes  = mesesSel.length===1 ? mesesSel[0] : '';
+    // Con 2+ meses tildados, KPIs y gráficos se calculan SOLO sobre esos meses.
+    // Con un solo mes se mantiene la vista de siempre (ese mes contra todo el período).
+    const multiMes = mesesSel.length > 1;
+    const series = multiMes ? seriesAll.filter(s=>mesesSel.includes(s.m)) : seriesAll;
     const conDatos = series.filter(s=>!s.sinDatos);
     const baseKPI  = conDatos.length ? conDatos : series;
     const totalDeb = baseKPI.reduce((a,s)=>a+s.deb,0);
@@ -3219,11 +3270,11 @@ function buildDebitosCharts(){
         <div class="kpi-card r"><div class="kpi-label">Mes con más débitos</div><div class="kpi-value" style="font-size:22px">${maxM.m}</div><div class="kpi-sub">${fmt(maxM.deb)} — ${maxM.pct}%</div></div>
         <div class="kpi-card g"><div class="kpi-label">Filtro activo</div><div class="kpi-value" style="font-size:15px">${inst||'Todas'}</div><div class="kpi-sub">Financ.: ${finLbl}</div></div>`;
     } else {
-      const lastMes=MESES_D[MESES_D.length-1];
+      const lastMes = multiMes ? mesesSel[mesesSel.length-1] : MESES_D[MESES_D.length-1];
       const lt=series.find(s=>s.m===lastMes)||{deb:0,pct:0};
       kpiHtml=`
         <div class="kpi-card k-amber"><div class="kpi-label">Debitado ${lastMes}</div><div class="kpi-value">$${fmt(lt.deb)}</div><span class="kpi-badge kb-amber">${lt.pct}% sobre cobrado+deb</span></div>
-        <div class="kpi-card"><div class="kpi-label">Promedio Mensual</div><div class="kpi-value">$${fmt(avgDeb)}</div><span class="kpi-badge ba">${avgPct}% promedio</span></div>
+        <div class="kpi-card"><div class="kpi-label">Promedio Mensual${multiMes?' ('+baseKPI.length+' meses)':''}</div><div class="kpi-value">$${fmt(avgDeb)}</div><span class="kpi-badge ba">${avgPct}% promedio</span></div>
         <div class="kpi-card r"><div class="kpi-label">Mes con más débitos</div><div class="kpi-value" style="font-size:22px">${maxM.m}</div><div class="kpi-sub">${fmt(maxM.deb)} — ${maxM.pct}%</div></div>
         <div class="kpi-card g"><div class="kpi-label">Mes con menos débitos</div><div class="kpi-value" style="font-size:22px">${minM.m}</div><div class="kpi-sub">${fmt(minM.deb)} — ${minM.pct}%</div></div>`;
     }
@@ -3233,8 +3284,8 @@ function buildDebitosCharts(){
     // Usa FACTURADO_DATA[mes][fin][inst] cargado desde Supabase (datos_facturado).
     // Si no está disponible todavía (meses históricos), oculta el campo.
     {
-      const mesesC = mes ? [mes] : MESES_D;
-      const instsC = inst ? [inst] : getInsts();
+      const mesesC = mesesSel.length ? mesesSel : MESES_D;
+      const instsC = debInstsScope();
       // FIX: antes usaba la variable 'fin' (inexistente) -> ReferenceError que
       // cortaba updateDebSummary y dejaba KPIs y graficos vacios al filtrar.
       const finsC   = fins.length ? fins : null;
@@ -3278,7 +3329,7 @@ function buildDebitosCharts(){
         </div>`;
       } else {
         const pctC = totFact>0 ? (totDeb/totFact*100).toFixed(1) : '0.0';
-        const scopeLabel = `${inst||'todas las instituciones'} · ${mes||'todos los meses'}${finsC?' · '+finLbl:''}`;
+        const scopeLabel = `${inst||'todas las instituciones'} · ${debMesLabel(mesesSel)||'todos los meses'}${finsC?' · '+finLbl:''}`;
         ctrl.innerHTML = `
           <div class="kpi-card k-blue" style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px">
             <div>
@@ -3297,12 +3348,12 @@ function buildDebitosCharts(){
 
     debTotalChart=mkChart('deb-chart-total',{
       type:'bar',
-      data:{labels:MESES_D,datasets:[{label:'Importe Debitado',data:series.map(s=>s.sinDatos?null:s.deb/1e6),backgroundColor:'rgba(180,83,9,.7)',borderColor:'#b45309',borderWidth:1.5,borderRadius:3}]},
+      data:{labels:series.map(s=>s.m),datasets:[{label:'Importe Debitado',data:series.map(s=>s.sinDatos?null:s.deb/1e6),backgroundColor:'rgba(180,83,9,.7)',borderColor:'#b45309',borderWidth:1.5,borderRadius:3}]},
       options:{...chartOpts,scales:{...chartOpts.scales,y:{...chartOpts.scales.y,min:0,ticks:{...chartOpts.scales.y.ticks,callback:v=>v.toLocaleString('es-AR')+' M'}}}}
     });
     debPctChart=mkChart('deb-chart-pct',{
       type:'line',
-      data:{labels:MESES_D,datasets:[{label:'% Débitos',data:series.map(s=>s.sinDatos?null:s.pct),borderColor:'#b45309',backgroundColor:'rgba(180,83,9,.1)',borderWidth:2.5,pointRadius:5,pointBackgroundColor:'#b45309',tension:.3,fill:true}]},
+      data:{labels:series.map(s=>s.m),datasets:[{label:'% Débitos',data:series.map(s=>s.sinDatos?null:s.pct),borderColor:'#b45309',backgroundColor:'rgba(180,83,9,.1)',borderWidth:2.5,pointRadius:5,pointBackgroundColor:'#b45309',tension:.3,fill:true}]},
       options:{...chartOpts,scales:{...chartOpts.scales,y:{...chartOpts.scales.y,ticks:{...chartOpts.scales.y.ticks,callback:v=>parseFloat(v.toFixed(2))+'%'}}}}
     });
   }
@@ -3316,8 +3367,9 @@ function buildDebitosCharts(){
     renderRanking();
   };
   window.renderRanking = function(){
-    const mes = document.getElementById('deb-mes-ranking')?.value || '';
-    const inst = document.getElementById('deb-inst-ranking')?.value || '';
+    const mesesSel = debSelMeses();
+    const mes = debMesLabel(mesesSel);     // texto ('' = todos los meses)
+    const inst = debInstLabel();           // texto ('' = todas)
     const finFilterArr = getDebFins();
     const finFilterSet = new Set(finFilterArr);
     document.getElementById('deb-ranking-title').textContent =
@@ -3327,8 +3379,8 @@ function buildDebitosCharts(){
 
     // Montos reales desde RAW_DATA (débitos) y FACTURADO_DATA (total facturado).
     // Métrica: % = debitado / total_facturado (sobre todo lo facturado, no solo filas con débito).
-    const mesesR = mes ? [mes] : MESES_D;
-    const instsR = inst ? [inst] : getInsts();
+    const mesesR = mesesSel.length ? mesesSel : MESES_D;
+    const instsR = debInstsScope();
     const fins = D.all_fins.map(fin=>{
       let totalDeb=0, totalFact=0;
       mesesR.forEach(m=>{
@@ -3415,13 +3467,12 @@ function buildDebitosCharts(){
   let hmSortAsc = false;
   const INST_D2 = D.inst.filter(i=>getInsts().includes(i));
   // El filtro puntual puede apuntar a una institución que no consolida (ej: SAN NICOLAS)
-  const instColsFor = f => f ? D.inst.filter(i=>i===f && getAllowedInsts().includes(i)) : INST_D2;
+  const instColsFor = sel => (sel && sel.length) ? D.inst.filter(i=>sel.includes(i) && getAllowedInsts().includes(i)) : INST_D2;
 
   window.renderHeatmap = function(){
-    const mesName = document.getElementById('deb-mes-ranking')?.value || '';
-    const mesIdx = mesName ? MESES_D.indexOf(mesName) : -1;
-    const hasMes = mesIdx >= 0;
-    const instF = document.getElementById('deb-inst-ranking')?.value || '';
+    const mesIdxs = debSelMeses().map(m=>MESES_D.indexOf(m)).filter(i=>i>=0);
+    const hasMes = mesIdxs.length > 0;
+    const instF = debSelInsts();
     const finFArr = getDebFins();
     const finFSet = new Set(finFArr);
     const INST_COLS = instColsFor(instF);
@@ -3434,8 +3485,7 @@ function buildDebitosCharts(){
         // % = débito / facturado (sumado entre los meses elegidos). Fallback N/P: cobrado+débito si no hay facturado.
         let sumDeb=0, sumFact=0, sumCobDeb=0;
         if(hasMes){
-          const c = cells[mesIdx];
-          if(c){ sumDeb=c.deb; sumFact=c.fact; sumCobDeb=c.cobDeb; }
+          mesIdxs.forEach(ix=>{ const c = cells[ix]; if(c){ sumDeb+=c.deb; sumFact+=c.fact; sumCobDeb+=c.cobDeb; } });
         } else {
           cells.forEach(c=>{ if(c){ sumDeb+=c.deb; sumFact+=c.fact; sumCobDeb+=c.cobDeb; } });
         }
@@ -3501,8 +3551,10 @@ function buildDebitosCharts(){
     // Respetar el filtro de institución del tablero ('' = todas las consolidadas).
     // Se recalcula desde RAW_DATA + FACTURADO_DATA con la misma métrica del ranking,
     // porque D.all_fins_evo viene agregado por TODAS las instituciones.
-    const instF = document.getElementById('deb-inst-ranking')?.value || '';
-    const instsR = instF ? (getAllowedInsts().includes(instF)?[instF]:[]) : getInsts();
+    const instsR = debInstsScope();
+    // Con 2+ meses tildados la tendencia muestra solo esos meses
+    const mSel = debSelMeses();
+    const MESES_F = mSel.length > 1 ? MESES_D.filter(m=>mSel.includes(m)) : MESES_D;
     const d={};
     MESES_D.forEach(m=>{
       let deb=0, fact=0, cobDeb=0;
@@ -3524,11 +3576,11 @@ function buildDebitosCharts(){
     if(!d) return;
     finChart = mkChart('deb-chart-fin',{
       type:'line',
-      data:{labels:MESES_D,datasets:[
-        {label:'Importe Debitado (M$)',data:MESES_D.map(m=>d[m]?d[m].deb/1e6:0),
+      data:{labels:MESES_F,datasets:[
+        {label:'Importe Debitado (M$)',data:MESES_F.map(m=>d[m]?d[m].deb/1e6:0),
          borderColor:'#b45309',backgroundColor:'rgba(180,83,9,.1)',
          borderWidth:2.5,pointRadius:5,pointBackgroundColor:'#b45309',tension:.3,yAxisID:'y',fill:true},
-        {label:'% Débito',data:MESES_D.map(m=>d[m]?d[m].pct:0),
+        {label:'% Débito',data:MESES_F.map(m=>d[m]?d[m].pct:0),
          borderColor:'#0d1b2e',backgroundColor:'transparent',
          borderWidth:2,pointRadius:4,pointBackgroundColor:'#0d1b2e',tension:.3,yAxisID:'y1',borderDash:[4,3]}
       ]},
@@ -3554,7 +3606,7 @@ function buildDebitosCharts(){
                    : fins.length===1 ? fins[0]
                    : fins.length+' financiadores';
     const t = document.getElementById('deb-fin-chart-title');
-    const instSel = document.getElementById('deb-inst-ranking')?.value || '';
+    const instSel = debInstLabel();
     if(t) t.textContent = 'Tendencia mensual — ' + finLabel + (instSel ? ' · ' + instSel : '');
     window._debFinActivo = null;
     if(fins.length) safe('showDebDetail', ()=> showDebDetail(fins));
@@ -3565,7 +3617,7 @@ function buildDebitosCharts(){
     }
   };
   window.resetDebFilters = function(){
-    ['deb-inst-ranking','deb-mes-ranking'].forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
+    MultiSel.setSelected(DEB_INST_MS, []); MultiSel.setSelected(DEB_MES_MS, []);
     MultiSel.clear('deb-fin-ms'); // dispara applyDebFilters vía onChange
     applyDebFilters();
   };
@@ -3585,11 +3637,13 @@ window.getDebDetalleRows = function(finArr){
   const finSet = new Set(arr);
   const todos = arr.length === 0;
 
-  const mesFilter  = document.getElementById('deb-mes-ranking')?.value || '';
-  const instFilter = document.getElementById('deb-inst-ranking')?.value || '';
+  // mesFilter / instFilter = texto de lo tildado ('' = sin filtro), para títulos
+  const mesesSel   = debSelMeses();
+  const mesFilter  = debMesLabel(mesesSel);
+  const instFilter = debInstLabel();
   if(typeof RAW_DATA === 'undefined' || !RAW_DATA) return {rows:[], mesFilter, instFilter};
-  const mesesBuscar = mesFilter ? [mesFilter] : Object.keys(RAW_DATA);
-  const insts = instFilter ? (getAllowedInsts().includes(instFilter)?[instFilter]:[]) : getInsts();
+  const mesesBuscar = mesesSel.length ? mesesSel : Object.keys(RAW_DATA);
+  const insts = debInstsScope();
 
   const rows = [];
   mesesBuscar.forEach(mes=>{
@@ -5346,8 +5400,8 @@ async function saveConfig(id, prefix='cfg-'){
     try{
       const ws = debDetalleSheet();
       if(!ws){ alert('No hay comprobantes debitados para exportar con los filtros actuales.'); return; }
-      const mes  = document.getElementById('deb-mes-ranking')?.value || '';
-      const inst = document.getElementById('deb-inst-ranking')?.value || '';
+      const mes  = debMesLabel();
+      const inst = debInstLabel();
       const titulo = 'Detalle debitos' + (inst?' - '+inst:'') + (mes?' - '+mes:'');
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, sheetSafe('Débitos detalle'));
